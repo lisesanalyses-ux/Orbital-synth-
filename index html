@@ -1,0 +1,502 @@
+<!DOCTYPE html>
+<html lang="cs">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>Orbital Polyrhythm Synth – Projekt 2</title>
+<style>
+  :root {
+    --bg: #07090f;
+    --panel: #10141f;
+    --border: #1e2638;
+    --text: #f1f5f9;
+    --muted: #64748b;
+    --accent: #38bdf8;
+  }
+
+  * {
+    box-sizing: border-box; margin: 0; padding: 0;
+    font-family: 'Segoe UI', system-ui, sans-serif;
+    touch-action: manipulation;
+    -webkit-tap-highlight-color: transparent;
+    user-select: none;
+  }
+
+  body { background: var(--bg); color: var(--text); display: flex; flex-direction: column; min-height: 100vh; }
+
+  header {
+    background: var(--panel); border-bottom: 1px solid var(--border);
+    padding: 10px 16px; display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px;
+  }
+  .logo { font-weight: 800; font-size: 1.05rem; letter-spacing: 1px; text-transform: uppercase; }
+  .logo span { color: var(--accent); }
+
+  .style-bar { display: flex; gap: 6px; flex-wrap: wrap; }
+  button {
+    background: #182032; color: var(--text); border: 1px solid var(--border);
+    padding: 8px 11px; border-radius: 8px; cursor: pointer; font-weight: 600; font-size: 0.78rem; transition: 0.15s;
+  }
+  button:active { transform: scale(0.95); }
+  button.active { background: var(--accent); color: #04101a; border-color: var(--accent); }
+  button.play-btn { background: #10b981; border-color: #34d399; color: #022c22; min-width: 85px; }
+  button.play-btn.playing { background: #ef4444; border-color: #f87171; color: #fff; }
+
+  .workspace {
+    display: grid; grid-template-columns: 1fr 360px; flex: 1; max-width: 1300px; width: 100%; margin: 0 auto;
+  }
+  @media (max-width: 880px) { .workspace { grid-template-columns: 1fr; } }
+
+  .stage {
+    display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 12px; position: relative;
+  }
+  canvas#orbitalCanvas { width: 100%; max-width: 440px; height: auto; cursor: pointer; }
+  .hint { font-size: 0.78rem; color: var(--muted); margin-top: 6px; text-align: center; }
+
+  .sidebar {
+    background: var(--panel); border-left: 1px solid var(--border);
+    padding: 14px; display: flex; flex-direction: column; gap: 12px; overflow-y: auto;
+  }
+  .box { background: var(--bg); border: 1px solid var(--border); border-radius: 10px; padding: 12px; }
+  .box h3 { font-size: 0.78rem; text-transform: uppercase; color: var(--muted); margin-bottom: 10px; letter-spacing: 0.5px; }
+
+  .slider-row { margin-bottom: 10px; }
+  .slider-row label { display: flex; justify-content: space-between; font-size: 0.82rem; margin-bottom: 4px; }
+  .slider-row input[type="range"] { width: 100%; height: 22px; accent-color: var(--accent); }
+
+  select {
+    width: 100%; background: #182032; color: #fff; border: 1px solid var(--border);
+    padding: 8px; border-radius: 6px; font-size: 0.85rem; margin-bottom: 8px;
+  }
+
+  .orbit-list { display: flex; flex-direction: column; gap: 6px; }
+  .orbit-item {
+    display: flex; align-items: center; justify-content: space-between;
+    background: #121724; padding: 6px 10px; border-radius: 6px; border: 1px solid var(--border); font-size: 0.8rem;
+  }
+  .orbit-item.off { opacity: 0.4; }
+  .orbit-dot { width: 10px; height: 10px; border-radius: 50%; display: inline-block; margin-right: 6px; }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="logo">Orbital<span>Synth</span> <small style="font-weight:400;color:var(--muted)">v2.0</small></div>
+  <div class="style-bar">
+    <button onclick="setSoundStyle('ambient')" id="style-ambient" class="active">🌌 Ambient</button>
+    <button onclick="setSoundStyle('kalimba')" id="style-kalimba">🪵 Kalimba</button>
+    <button onclick="setSoundStyle('fm')" id="style-fm">⚡ FM Synth</button>
+    <button onclick="setSoundStyle('bass')" id="style-bass">🎹 Sub Bass</button>
+  </div>
+  <div style="display:flex; gap:6px;">
+    <button onclick="alignPlanets()" title="Zarovnat planety do jedné přímky">💫 Align</button>
+    <button class="play-btn" id="playBtn" onclick="togglePlay()">▶ Start</button>
+  </div>
+</header>
+
+<div class="workspace">
+  <div class="stage">
+    <canvas id="orbitalCanvas" width="460" height="460"></canvas>
+    <div class="hint">Klepni na oběžnou dráhu pro zapnutí/vypnutí planety • Klepni do středu pro hromadný akord</div>
+  </div>
+
+  <div class="sidebar">
+    <!-- HARMONIE A ZVUKOVÝ CHARAKTER -->
+    <div class="box">
+      <h3>Harmonie & Zvukový charakter</h3>
+      <select id="scaleSelect" onchange="updateScale()">
+        <option value="fmin_penta">F moll Pentatonika (Kosmická / Hluboká)</option>
+        <option value="hirajoshi">Japonská Hirajoshi (Meditativní)</option>
+        <option value="dorian">Dórská stupnice (Sci-Fi / Elektronická)</option>
+        <option value="lydian">Lydická stupnice (Snová / Filmová)</option>
+      </select>
+
+      <div class="slider-row">
+        <label><span>Základní rychlost (Orbit Speed)</span> <strong id="val-speed">1.0x</strong></label>
+        <input type="range" id="slider-speed" min="0.2" max="2.5" step="0.1" value="1.0" oninput="updateParams()">
+      </div>
+      <div class="slider-row">
+        <label><span>Jasnost zvuku (Filter Cutoff)</span> <strong id="val-filter">1800 Hz</strong></label>
+        <input type="range" id="slider-filter" min="250" max="6000" step="50" value="1800" oninput="updateParams()">
+      </div>
+      <div class="slider-row">
+        <label><span>Prostor a ozvěna (Space / Delay)</span> <strong id="val-delay">45 %</strong></label>
+        <input type="range" id="slider-delay" min="0" max="80" step="5" value="45" oninput="updateParams()">
+      </div>
+    </div>
+
+    <!-- NASTAVENÍ JEDNOTLIVÝCH OBĚŽNÝCH DRAH -->
+    <div class="box">
+      <h3>Oběžné dráhy & Polyrytmické poměry</h3>
+      <div class="orbit-list" id="orbitList"></div>
+    </div>
+  </div>
+</div>
+
+<script>
+// --- AUDIO ENGINE S PROSTOROVÝM EFEKTEM (DELAY + FILTER) ---
+let audioCtx = null;
+let masterFilter = null;
+let delayNode = null;
+let delayFeedback = null;
+let delayWet = null;
+
+let isPlaying = false;
+let soundStyle = 'ambient';
+let baseSpeed = 1.0;
+let filterCutoff = 1800;
+let delayAmount = 0.45;
+let lastFrameTime = 0;
+
+// Hudební stupnice (frekvence v Hz od hlubokých po vysoké tóny)
+const scales = {
+  fmin_penta: [87.31, 130.81, 155.56, 174.61, 207.65, 261.63, 311.13], // F2, C3, D#3, F3, G#3, C4, D#4
+  hirajoshi:  [110.00, 123.47, 130.81, 164.81, 174.61, 220.00, 261.63], // A2, B2, C3, E3, F3, A3, C4
+  dorian:     [73.42, 110.00, 130.81, 146.83, 164.81, 196.00, 220.00],  // D2, A2, C3, D3, E3, G3, A3
+  lydian:     [87.31, 130.81, 164.81, 196.00, 220.00, 246.94, 329.63]   // F2, C3, E3, G3, A3, B3, E4
+};
+
+const orbitColors = ['#f43f5e', '#fb923c', '#facc15', '#4ade80', '#38bdf8', '#818cf8', '#c084fc'];
+
+// 7 soustředných oběžných drah (od vnitřní nejrychlejší po vnější nejpomalejší)
+let orbits = [
+  { active: true,  ratio: 4, angle: 0, pulse: 0, noteName: 'F2' },
+  { active: true,  ratio: 3, angle: 0, pulse: 0, noteName: 'C3' },
+  { active: true,  ratio: 5, angle: 0, pulse: 0, noteName: 'D#3' },
+  { active: true,  ratio: 2, angle: 0, pulse: 0, noteName: 'F3' },
+  { active: true,  ratio: 7, angle: 0, pulse: 0, noteName: 'G#3' },
+  { active: false, ratio: 3, angle: 0, pulse: 0, noteName: 'C4' },
+  { active: true,  ratio: 1, angle: 0, pulse: 0, noteName: 'D#4' }
+];
+
+function initAudio() {
+  if (audioCtx) {
+    if (audioCtx.state === 'suspended') audioCtx.resume();
+    return;
+  }
+  audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+
+  // Hlavní filtr pro barvu zvuku
+  masterFilter = audioCtx.createBiquadFilter();
+  masterFilter.type = 'lowpass';
+  masterFilter.frequency.value = filterCutoff;
+  masterFilter.Q.value = 1.5;
+
+  // Stereo/Ping-pong delay pro kosmický prostor
+  delayNode = audioCtx.createDelay(2.0);
+  delayNode.delayTime.value = 0.36;
+
+  delayFeedback = audioCtx.createGain();
+  delayFeedback.gain.value = 0.42;
+
+  delayWet = audioCtx.createGain();
+  delayWet.gain.value = delayAmount;
+
+  masterFilter.connect(audioCtx.destination);
+  masterFilter.connect(delayNode);
+  delayNode.connect(delayFeedback);
+  delayFeedback.connect(delayNode);
+  delayNode.connect(delayWet);
+  delayWet.connect(audioCtx.destination);
+}
+document.addEventListener('touchstart', initAudio, { once: true });
+
+// --- SYNTEZÁTOROVÉ ENGINY PODLE ZVOLENÉHO STYLU ---
+function triggerPlanetSound(orbitIndex) {
+  initAudio();
+  const now = audioCtx.currentTime;
+  const scaleKey = document.getElementById('scaleSelect').value;
+  const freq = scales[scaleKey][orbitIndex % scales[scaleKey].length];
+
+  if (soundStyle === 'ambient') {
+    // 1. COSMIC AMBIENT: Dva jemně rozladěné oscilátory s pomalejším náběhem
+    [freq, freq * 1.004].forEach(f => {
+      const osc = audioCtx.createOscillator();
+      const gain = audioCtx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(f, now);
+      gain.gain.setValueAtTime(0.001, now);
+      gain.gain.linearRampToValueAtTime(0.14, now + 0.08);
+      gain.gain.exponentialRampToValueAtTime(0.0008, now + 1.6);
+      osc.connect(gain); gain.connect(masterFilter);
+      osc.start(now); osc.stop(now + 1.65);
+    });
+  }
+  else if (soundStyle === 'kalimba') {
+    // 2. ORGANICKÁ KALIMBA: Čistý sinus + krátký harmonický alikvotní úder
+    const osc = audioCtx.createOscillator();
+    const clickOsc = audioCtx.createOscillator();
+    const gain = audioCtx.createGain();
+    const clickGain = audioCtx.createGain();
+
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(freq * 2, now);
+    gain.gain.setValueAtTime(0.32, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.55);
+
+    clickOsc.type = 'triangle';
+    clickOsc.frequency.setValueAtTime(freq * 6, now);
+    clickGain.gain.setValueAtTime(0.12, now);
+    clickGain.gain.exponentialRampToValueAtTime(0.001, now + 0.04);
+
+    osc.connect(gain); gain.connect(masterFilter);
+    clickOsc.connect(clickGain); clickGain.connect(masterFilter);
+    osc.start(now); osc.stop(now + 0.6);
+    clickOsc.start(now); clickOsc.stop(now + 0.05);
+  }
+  else if (soundStyle === 'fm') {
+    // 3. FM ELEKTRONIKA: Frekvenční modulace (kovový futuristický zvuk)
+    const carrier = audioCtx.createOscillator();
+    const modulator = audioCtx.createOscillator();
+    const modGain = audioCtx.createGain();
+    const mainGain = audioCtx.createGain();
+
+    carrier.type = 'sine';
+    carrier.frequency.setValueAtTime(freq, now);
+
+    modulator.type = 'sine';
+    modulator.frequency.setValueAtTime(freq * 2.5, now);
+    modGain.gain.setValueAtTime(freq * 3, now);
+    modGain.gain.exponentialRampToValueAtTime(1, now + 0.25);
+
+    mainGain.gain.setValueAtTime(0.26, now);
+    mainGain.gain.exponentialRampToValueAtTime(0.001, now + 0.45);
+
+    modulator.connect(modGain);
+    modGain.connect(carrier.frequency);
+    carrier.connect(mainGain);
+    mainGain.connect(masterFilter);
+
+    carrier.start(now); modulator.start(now);
+    carrier.stop(now + 0.5); modulator.stop(now + 0.5);
+  }
+  else if (soundStyle === 'bass') {
+    // 4. DEEP SUB & ANALOG BASS: Hluboký pilovitý/obdélníkový základ
+    const osc = audioCtx.createOscillator();
+    const sub = audioCtx.createOscillator();
+    const gain = audioCtx.createGain();
+
+    osc.type = 'sawtooth';
+    osc.frequency.setValueAtTime(freq * 0.5, now);
+    sub.type = 'sine';
+    sub.frequency.setValueAtTime(freq * 0.5, now);
+
+    gain.gain.setValueAtTime(0.35, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.75);
+
+    osc.connect(gain); sub.connect(gain);
+    gain.connect(masterFilter);
+    osc.start(now); sub.start(now);
+    osc.stop(now + 0.8); sub.stop(now + 0.8);
+  }
+}
+
+// --- FYZIKA A VYKRESLOVÁNÍ OBĚŽNÝCH DRAH ---
+const canvas = document.getElementById('orbitalCanvas');
+const ctx = canvas.getContext('2d');
+const cx = canvas.width / 2;
+const cy = canvas.height / 2;
+
+function getOrbitRadius(index) {
+  return 48 + index * 25;
+}
+
+function render(timestamp) {
+  if (!lastFrameTime) lastFrameTime = timestamp;
+  const dt = (timestamp - lastFrameTime) / 1000;
+  lastFrameTime = timestamp;
+
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+  // Spouštěcí laserová osa (svisle nahoru od středu)
+  const maxR = getOrbitRadius(orbits.length - 1) + 15;
+  const grad = ctx.createLinearGradient(cx, cy, cx, cy - maxR);
+  grad.addColorStop(0, 'rgba(56, 189, 248, 0.1)');
+  grad.addColorStop(1, 'rgba(56, 189, 248, 0.9)');
+  ctx.beginPath();
+  ctx.moveTo(cx, cy);
+  ctx.lineTo(cx, cy - maxR);
+  ctx.strokeStyle = grad;
+  ctx.lineWidth = 3;
+  ctx.stroke();
+
+  // Centrální hvězda (tlačítko pro hromadný úder)
+  ctx.beginPath();
+  ctx.arc(cx, cy, 20, 0, Math.PI * 2);
+  ctx.fillStyle = '#1e293b';
+  ctx.fill();
+  ctx.strokeStyle = '#38bdf8';
+  ctx.lineWidth = 2;
+  ctx.stroke();
+
+  // Vykreslení a pohyb planet
+  orbits.forEach((orb, idx) => {
+    const r = getOrbitRadius(idx);
+    const color = orbitColors[idx];
+
+    // Oběžná dráha (kružnice)
+    ctx.beginPath();
+    ctx.arc(cx, cy, r, 0, Math.PI * 2);
+    ctx.strokeStyle = orb.active ? 'rgba(255,255,255,0.14)' : 'rgba(255,255,255,0.04)';
+    ctx.lineWidth = orb.pulse > 0 ? 2.5 : 1.2;
+    ctx.stroke();
+
+    if (orb.pulse > 0) {
+      ctx.beginPath();
+      ctx.arc(cx, cy, r, 0, Math.PI * 2);
+      ctx.strokeStyle = color;
+      ctx.globalAlpha = orb.pulse;
+      ctx.lineWidth = 3;
+      ctx.stroke();
+      ctx.globalAlpha = 1;
+      orb.pulse = Math.max(0, orb.pulse - dt * 2.5);
+    }
+
+    // Výpočet pohybu (úhel 0 = nahoře na spouštěcím laseru)
+    if (isPlaying && orb.active) {
+      const prevAngle = orb.angle;
+      const angularSpeed = (orb.ratio * 0.45) * baseSpeed * Math.PI;
+      orb.angle = (orb.angle + angularSpeed * dt) % (Math.PI * 2);
+
+      // Detekce průchodu přes horní spouštěcí osu (0 / 2*PI)
+      if (orb.angle < prevAngle) {
+        triggerPlanetSound(idx);
+        orb.pulse = 1.0;
+      }
+    }
+
+    // Souřadnice planety
+    const drawAngle = orb.angle - Math.PI / 2;
+    const px = cx + Math.cos(drawAngle) * r;
+    const py = cy + Math.sin(drawAngle) * r;
+
+    // Vykreslení planety
+    ctx.beginPath();
+    ctx.arc(px, py, orb.active ? (8 + orb.pulse * 5) : 5, 0, Math.PI * 2);
+    ctx.fillStyle = orb.active ? color : '#334155';
+    if (orb.active) {
+      ctx.shadowColor = color;
+      ctx.shadowBlur = 12 + orb.pulse * 15;
+    }
+    ctx.fill();
+    ctx.shadowBlur = 0;
+  });
+
+  requestAnimationFrame(render);
+}
+
+// --- INTERAKCE UŽIVATELE ---
+canvas.addEventListener('click', (e) => {
+  initAudio();
+  const rect = canvas.getBoundingClientRect();
+  const x = (e.clientX - rect.left) * (canvas.width / rect.width);
+  const y = (e.clientY - rect.top) * (canvas.height / rect.height);
+  const distFromCenter = Math.hypot(x - cx, y - cy);
+
+  // Kliknutí do středu = zahraje všechny aktivní planety najednou
+  if (distFromCenter < 26) {
+    orbits.forEach((orb, idx) => {
+      if (orb.active) {
+        triggerPlanetSound(idx);
+        orb.pulse = 1.0;
+      }
+    });
+    return;
+  }
+
+  // Kliknutí na konkrétní oběžnou dráhu = zapne/vypne planetu
+  orbits.forEach((orb, idx) => {
+    const r = getOrbitRadius(idx);
+    if (Math.abs(distFromCenter - r) < 12) {
+      orb.active = !orb.active;
+      if (orb.active) {
+        triggerPlanetSound(idx);
+        orb.pulse = 1.0;
+      }
+      buildOrbitUI();
+    }
+  });
+});
+
+function togglePlay() {
+  initAudio();
+  isPlaying = !isPlaying;
+  const btn = document.getElementById('playBtn');
+  btn.textContent = isPlaying ? '⏹ Stop' : '▶ Start';
+  btn.classList.toggle('playing', isPlaying);
+}
+
+function alignPlanets() {
+  initAudio();
+  orbits.forEach((orb, idx) => {
+    orb.angle = 0;
+    if (orb.active) {
+      triggerPlanetSound(idx);
+      orb.pulse = 1.0;
+    }
+  });
+}
+
+function setSoundStyle(style) {
+  soundStyle = style;
+  document.querySelectorAll('.style-bar button').forEach(b => b.classList.remove('active'));
+  document.getElementById('style-' + style).classList.add('active');
+}
+
+function updateParams() {
+  baseSpeed = parseFloat(document.getElementById('slider-speed').value);
+  filterCutoff = parseInt(document.getElementById('slider-filter').value);
+  delayAmount = parseInt(document.getElementById('slider-delay').value) / 100;
+
+  document.getElementById('val-speed').textContent = baseSpeed.toFixed(1) + 'x';
+  document.getElementById('val-filter').textContent = filterCutoff + ' Hz';
+  document.getElementById('val-delay').textContent = Math.round(delayAmount * 100) + ' %';
+
+  if (masterFilter) masterFilter.frequency.setTargetAtTime(filterCutoff, audioCtx.currentTime, 0.05);
+  if (delayWet) delayWet.gain.setTargetAtTime(delayAmount, audioCtx.currentTime, 0.05);
+}
+
+function updateScale() {
+  buildOrbitUI();
+}
+
+function changeOrbitRatio(idx, delta) {
+  orbits[idx].ratio = Math.max(1, Math.min(12, orbits[idx].ratio + delta));
+  buildOrbitUI();
+}
+
+function toggleOrbitActive(idx) {
+  orbits[idx].active = !orbits[idx].active;
+  if (orbits[idx].active) {
+    triggerPlanetSound(idx);
+    orbits[idx].pulse = 1.0;
+  }
+  buildOrbitUI();
+}
+
+function buildOrbitUI() {
+  const list = document.getElementById('orbitList');
+  list.innerHTML = '';
+  orbits.forEach((orb, idx) => {
+    const div = document.createElement('div');
+    div.className = 'orbit-item' + (orb.active ? '' : ' off');
+    div.innerHTML = `
+      <div style="cursor:pointer; display:flex; align-items:center;" onclick="toggleOrbitActive(${idx})">
+        <span class="orbit-dot" style="background:${orbitColors[idx]}"></span>
+        <strong>Dráha ${idx + 1}</strong>
+      </div>
+      <div style="display:flex; align-items:center; gap:6px;">
+        <span style="color:var(--muted)">Poměr rychlosti:</span>
+        <button style="padding:2px 7px;" onclick="changeOrbitRatio(${idx}, -1)">-</button>
+        <strong style="min-width:18px; text-align:center;">${orb.ratio}</strong>
+        <button style="padding:2px 7px;" onclick="changeOrbitRatio(${idx}, 1)">+</button>
+      </div>
+    `;
+    list.appendChild(div);
+  });
+}
+
+buildOrbitUI();
+requestAnimationFrame(render);
+</script>
+</body>
+</html>
